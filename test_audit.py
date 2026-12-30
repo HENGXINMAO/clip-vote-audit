@@ -41,6 +41,36 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(report["summary"]["clips"], 1)
             self.assertEqual(report["clips"][0]["gsb"]["G"], 3)
 
+    def test_order_distinguishes_identical_candidate_scores(self):
+        left = dict(self.rows[1], mos_left="4", mos_right="3", pick="L")
+        right = dict(left, left="v1", right="v2", mos_left="3", mos_right="4", pick="R")
+        fixed = [dict(left, rater=str(i)) for i in range(4)]
+        balanced = [dict(row, rater=str(i)) for i, row in enumerate([left, right] * 2)]
+        self.assertEqual(analyze(fixed, "v2"), analyze(balanced, "v2"))
+        fixed_report = analyze(fixed, "v2", check_order=True)
+        balanced_report = analyze(balanced, "v2", check_order=True)
+        self.assertEqual(fixed_report["one_sided_clips"], ["platform"])
+        self.assertEqual(balanced_report["one_sided_clips"], [])
+        self.assertEqual(fixed_report["summary"], balanced_report["summary"])
+        self.assertEqual(fixed_report["clips"][0]["candidate_side"]["R"]["G"], 0)
+        self.assertEqual(balanced_report["clips"][0]["candidate_side"]["R"]["G"], 2)
+        self.assertNotIn("candidate_side", analyze(fixed, "v2")["clips"][0])
+
+    def test_order_counts_ties_and_respects_minimum(self):
+        report = analyze(iter(self.rows), "v2", check_order=True)
+        self.assertEqual(report["one_sided_clips"], [])
+        lamp, platform, station = report["clips"]
+        self.assertEqual(platform["candidate_side"]["R"], {"G": 1, "S": 1, "B": 0})
+        self.assertEqual(lamp["candidate_side"]["L"], {"G": 1, "S": 0, "B": 1})
+        self.assertEqual(station["candidate_side"]["L"]["G"], 1)
+        self.assertEqual(station["flags"], ["under_reviewed"])
+        self.assertNotIn("green", str(report))
+        reverse = analyze(self.rows, "v1", minimum=1, check_order=True)
+        self.assertEqual(reverse["one_sided_clips"], ["station"])
+        self.assertEqual(
+            reverse["clips"][1]["candidate_side"]["L"], {"G": 0, "S": 1, "B": 1}
+        )
+
     def test_bad_rows(self):
         for row in [
             self.rows[0],
