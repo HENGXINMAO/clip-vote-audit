@@ -1,5 +1,7 @@
+import csv
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from audit import analyze, interval, votes
 
@@ -18,6 +20,26 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(lamp["flags"], ["split_vote", "lower_mos"])
         self.assertIsNone(station["agreement"])
         self.assertNotIn("green", str(report))
+
+    def test_truncated_vote_cannot_complete_a_clip(self):
+        prefix = (
+            "clip,rater,left,right,mos_left,mos_right,pick\n"
+            "c,r1,v1,v2,3,4,R\n"
+            "c,r2,v1,v2,3,4,R\n"
+            'c,r3,v1,v2,3,4,"R'
+        )
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reviews.csv"
+            for suffix in ("", "\n"):
+                with self.subTest(suffix=suffix):
+                    path.write_text(prefix + suffix, encoding="utf-8")
+                    with self.assertRaises(csv.Error):
+                        analyze(votes(path), "v2")
+
+            path.write_text(prefix + '"', encoding="utf-8")
+            report = analyze(votes(path), "v2")
+            self.assertEqual(report["summary"]["clips"], 1)
+            self.assertEqual(report["clips"][0]["gsb"]["G"], 3)
 
     def test_bad_rows(self):
         for row in [
