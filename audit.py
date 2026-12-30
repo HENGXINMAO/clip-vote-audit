@@ -30,10 +30,11 @@ def interval(deltas, seed=42, rounds=2000):
     return [samples[int(rounds * 0.025)], samples[int(rounds * 0.975) - 1]]
 
 
-def analyze(rows, candidate, minimum=3):
+def analyze(rows, candidate, minimum=3, *, check_order=False):
     if minimum < 1:
         raise ValueError("minimum raters must be positive")
     groups = defaultdict(dict)
+    positions = defaultdict(Counter)
     reference = None
     for n, row in enumerate(rows, 2):
         pair = [row["left"], row["right"]]
@@ -55,6 +56,8 @@ def analyze(rows, candidate, minimum=3):
         if row["rater"] in raters:
             raise ValueError(f"duplicate rater for clip at row {n}")
         raters[row["rater"]] = (int(scores[target]), int(scores[1 - target]), decision)
+        if check_order:
+            positions[row["clip"]]["LR"[target], decision] += 1
     if not groups:
         raise ValueError("no ratings found")
     results = []
@@ -101,12 +104,24 @@ def analyze(rows, candidate, minimum=3):
                 k: fmean(x["gsb"][k] / x["raters"] for x in passed) for k in "GSB"
             },
         }
-    return {
+    report = {
         "candidate": candidate,
         "reference": reference,
         "summary": summary,
         "clips": results,
     }
+    if check_order:
+        for item in results:
+            panel = positions[item["clip"]]
+            item["candidate_side"] = {
+                side: {key: panel[side, key] for key in "GSB"} for side in "LR"
+            }
+        report["one_sided_clips"] = [
+            item["clip"]
+            for item in passed
+            if min(sum(side.values()) for side in item["candidate_side"].values()) == 0
+        ]
+    return report
 
 
 def main():
@@ -117,9 +132,16 @@ def main():
     parser.add_argument(
         "--strict", action="store_true", help="exit 1 on any review flag"
     )
+    parser.add_argument(
+        "--check-order",
+        action="store_true",
+        help="show votes by candidate side and list one-sided qualifying clips",
+    )
     args = parser.parse_args()
     try:
-        result = analyze(votes(args.csv), args.candidate, args.minimum)
+        result = analyze(
+            votes(args.csv), args.candidate, args.minimum, check_order=args.check_order
+        )
     except (ValueError, OSError, csv.Error) as err:
         parser.error(str(err))
     print(json.dumps(result, indent=2, ensure_ascii=False))
