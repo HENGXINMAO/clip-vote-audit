@@ -11,7 +11,7 @@ from statistics import fmean, median
 
 def votes(path):
     with path.open(encoding="utf-8-sig", newline="") as f:
-        rows = csv.DictReader(f)
+        rows = csv.DictReader(f, strict=True)
         expected = ["clip", "rater", "left", "right", "mos_left", "mos_right", "pick"]
         if not rows.fieldnames or sorted(rows.fieldnames) != sorted(expected):
             raise ValueError("expected columns " + ", ".join(expected))
